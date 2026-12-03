@@ -92,20 +92,26 @@ def on_batch(state, batch):
         last_buy[symbol] = state.seq
         cash_left -= amount
 
-    if not orders and state.seq >= FALLBACK_FROM and fills_seen < TARGET_FILLS:
-        # Rotate through the symbols one small buy per bar until enough
-        # fills have actually landed.
-        symbol = symbols[state.seq % len(symbols)]
-        if state.close(symbol) is not None:
+    if state.seq >= FALLBACK_FROM and fills_seen < TARGET_FILLS and len(orders) < 16:
+        # One small buy per bar until enough fills have actually landed,
+        # walking the symbols in rotation and taking the first that can
+        # really take it, so a bar is never wasted on a symbol with no
+        # close or no weight room left.
+        for step in range(len(symbols)):
+            symbol = symbols[(state.seq + step) % len(symbols)]
+            if state.close(symbol) is None:
+                continue
             amount = min(FALLBACK_NOTIONAL, cash_left, state.weight_room(symbol))
-            if amount >= 1_000_000:
-                orders.append({
-                    "side": "buy",
-                    "symbol": symbol,
-                    "notional_quote_units": amount,
-                    "max_slippage_bps": MAX_SLIPPAGE_BPS,
-                })
-                spent[symbol] = spent.get(symbol, 0) + amount
+            if amount < 1_000_000:
+                continue
+            orders.append({
+                "side": "buy",
+                "symbol": symbol,
+                "notional_quote_units": amount,
+                "max_slippage_bps": MAX_SLIPPAGE_BPS,
+            })
+            spent[symbol] = spent.get(symbol, 0) + amount
+            break
     return orders
 
 
